@@ -203,10 +203,10 @@ body:not(.siap-in)>:not(#siap-overlay):not(script){display:none!important}
 <script>
 // DAFTAR AKUN: hanya yang tercantum di sini yang bisa masuk
 const DAFTAR_AKUN = [
-  { user: 'admin', nama: 'Administrator', peran: 'Admin', hash: '14ecfff7913f71adbe1cbbded6a90efd9cf7d55a43d0a4cdc1ef94705860fe9e' },
-  { user: 'peserta1', nama: 'Peserta 1', peran: 'Peserta', hash: 'b4e1aefaf9e825bad2d0ca60d67eca5113ced02b607e143fa031abf1700e12bb' },
-  { user: 'peserta2', nama: 'Peserta 2', peran: 'Peserta', hash: 'b7b929ded0bc687b20412e8421a58a2e9f1d2ed34a365cd6835a502b50e74017' },
-  { user: 'peserta3', nama: 'Peserta 3', peran: 'Peserta', hash: '74f24a6ab5fa106e2c61f42587d9907f1b59dfb5dc119f4908168b20a4bbc3c3' }
+  { user: 'admin', nama: 'Administrator', peran: 'Admin', hash: '87ad4fb742a0016229ba5b45e8f6b2e64bee2d8dd45fc3b29c2bc99f0a16ee15' },
+  { user: 'peserta1', nama: 'Peserta 1', peran: 'Peserta', hash: '173a4593a8677c2d073631db87154cf3ff826899d074bca79800abee350742a0' },
+  { user: 'peserta2', nama: 'Peserta 2', peran: 'Peserta', hash: '64f2b121696e00ec6e247142adf9e4f268e4bc7f742ca67cc0eb7beb463fc7c8' },
+  { user: 'peserta3', nama: 'Peserta 3', peran: 'Peserta', hash: 'f0291511c7597ce2aad842b5f61ce1f3859e6b3659a8974dcbb4b6e8fe9ab050' }
 ];
 (() => {
   const $ = id => document.getElementById(id);
@@ -215,7 +215,7 @@ const DAFTAR_AKUN = [
   $('siap-form').addEventListener('submit', async e => {
     e.preventDefault();
     const user = $('siap-name').value.trim().toLowerCase();
-    const h = await hash(user + ':' + $('siap-pin').value);
+    const h = await hash(user + ':' + $('siap-pin').value.trim());
     const akun = DAFTAR_AKUN.find(a => a.user === user && a.hash === h);
     if (!akun) { $('siap-error').textContent = 'Username atau password salah.'; return; }
     $('siap-form').reset();
