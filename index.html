@@ -183,7 +183,7 @@ body:not(.siap-in)>:not(#siap-overlay):not(script){display:none!important}
 <div id="siap-overlay" style="display:flex">
   <form id="siap-form" autocomplete="off">
     <h2>Masuk SiapCPNS</h2>
-    <p>Khusus akun terdaftar. Setiap kali masuk, latihan dimulai dari awal.</p>
+    <p>Khusus akun terdaftar. Setiap kali masuk, nilai tersimpan hanya di akun masing-masing.</p>
     <input id="siap-name" placeholder="Username" required autocapitalize="none">
     <input id="siap-pin" type="password" placeholder="Password" required>
     <button type="submit">Masuk</button>
@@ -223,6 +223,20 @@ const DAFTAR_AKUN = [
     document.body.classList.add('siap-in');
     $('siap-bar').style.display = 'flex';
     $('siap-user').textContent = akun.nama + ' (' + akun.peran + ')';
+    // Tampilan khusus per akun: [warna, judul banner]
+    const TEMA = {
+      admin:    ['#2563eb', 'Panel Admin'],
+      peserta1: ['#047857', 'Ruang Belajar Hijau'],
+      peserta2: ['#7c3aed', 'Ruang Belajar Ungu'],
+      peserta3: ['#c2410c', 'Ruang Belajar Oranye']
+    };
+    const [warna, judul] = TEMA[akun.user] || ['#0f766e', 'Ruang Belajar ' + akun.nama];
+    document.documentElement.style.setProperty('--primary', warna);
+    $('siap-bar').style.cssText = 'display:flex;padding:16px;color:#fff;background:' + warna;
+    $('siap-user').textContent = akun.nama + ' · ' + judul;
+    document.title = 'SiapCPNS · ' + akun.nama;
+    window.SIAP_USER = akun.user;
+    dispatchEvent(new Event('siap-masuk'));
     if (akun.peran === 'Admin') $('siap-admin').style.display = 'block';
   });
 
@@ -1234,16 +1248,37 @@ const DAFTAR_AKUN = [
         lastResult: null, // Latest evaluated result
         reviewFilter: 'all', // all | wrong | correct | flagged | blank
         showMobilePalette: false,
-        calc: { twk: 85, tiu: 105, tkp: 185, track: 'umum' },
+        calc: { twk: 0, tiu: 0, tkp: 0, track: 'umum' },
         timerId: null
       };
 
-      // Progres tidak disimpan: setiap akses mulai dari nol
-      function loadJSON(key, fallback) {
-        return fallback;
+      // Data disimpan terpisah per akun
+      function akunKey(key) {
+        return window.SIAP_USER ? 'siapcpns_akun_' + window.SIAP_USER + '_' + key : null;
       }
 
-      function saveJSON(key, val) {}
+      function loadJSON(key, fallback) {
+        try {
+          const raw = akunKey(key) && localStorage.getItem(akunKey(key));
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+
+      function saveJSON(key, val) {
+        try {
+          if (akunKey(key)) localStorage.setItem(akunKey(key), JSON.stringify(val));
+        } catch (e) { /* penyimpanan browser tidak tersedia */ }
+      }
+
+      // Setelah login, muat data milik akun tersebut
+      addEventListener('siap-masuk', () => {
+        state.history = loadJSON(STORAGE_KEY, []);
+        state.wrongBank = loadJSON(WRONG_KEY, []);
+        state.lastResult = loadJSON('hasil_terakhir', null);
+        render();
+      });
 
       function escapeHtml(str) {
         return String(str)
@@ -1550,6 +1585,7 @@ const DAFTAR_AKUN = [
         if (!state.session) return;
         stopTimer();
         state.lastResult = evaluateSession(state.session);
+        saveJSON('hasil_terakhir', state.lastResult);
         state.session = null;
         state.reviewFilter = autoTimeUp ? 'all' : 'all';
         state.tab = 'evaluasi';
