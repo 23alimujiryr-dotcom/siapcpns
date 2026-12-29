@@ -165,6 +165,92 @@
   </style>
 </head>
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased">
+<!-- ===== LOGIN PRIBADI + RESET HARIAN ===== -->
+<style>
+#siap-overlay{position:fixed;inset:0;z-index:99999;background:#0f172a;display:none;align-items:center;justify-content:center;padding:16px}
+#siap-form{width:100%;max-width:360px;background:#fff;color:#0f172a;padding:24px;border-radius:12px}
+#siap-form h2{font-size:20px;font-weight:700;margin-bottom:8px}
+#siap-form p{font-size:13px;color:#64748b;margin-bottom:12px}
+#siap-form input,#siap-form button{width:100%;padding:10px 12px;margin-top:8px;border-radius:8px;border:1px solid #cbd5e1;font-size:16px;background:#fff;color:#0f172a}
+#siap-form button{background:#2563eb;color:#fff;border:0;font-weight:600;cursor:pointer}
+#siap-error{color:#dc2626!important;margin:8px 0 0}
+#siap-bar{display:none;justify-content:space-between;align-items:center;gap:12px;padding:8px 16px;font-size:14px;border-bottom:1px solid var(--border)}
+#siap-logout{padding:6px 12px;border-radius:6px;background:#ef4444;color:#fff;white-space:nowrap}
+</style>
+<div id="siap-overlay">
+  <form id="siap-form">
+    <h2>Masuk SiapCPNS</h2>
+    <p>Nama baru otomatis didaftarkan dengan PIN yang Anda isi. Progres tiap akun terpisah dan direset setiap ganti hari (00.00).</p>
+    <input id="siap-name" placeholder="Nama / username" required autocomplete="username">
+    <input id="siap-pin" type="password" placeholder="PIN 4 digit" required pattern="[0-9]{4}" maxlength="4" inputmode="numeric" autocomplete="current-password">
+    <button type="submit">Masuk / Daftar</button>
+    <p id="siap-error" role="alert"></p>
+  </form>
+</div>
+<div id="siap-bar">
+  <span>Halo, <strong id="siap-user"></strong></span>
+  <button id="siap-logout" type="button">Ganti Akun / Keluar</button>
+</div>
+<script>
+const SiapAuth = (() => {
+  const SESSION = 'siapcpns_active_user', ACCOUNTS = 'siapcpns_accounts', PREFIX = 'siapcpns_data_';
+  const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, waktu perangkat
+  const read = (s, k, f) => { try { return JSON.parse(s.getItem(k)) ?? f; } catch { return f; } };
+  const user = read(sessionStorage, SESSION, null);
+  const $ = id => document.getElementById(id);
+  const dataKey = key => PREFIX + user.id + '_' + key;
+
+  function load(key, fallback) {
+    if (!user) return fallback;
+    const d = read(localStorage, dataKey(key), null);
+    return d && d.date === today() ? d.payload : fallback;
+  }
+  function save(key, payload) {
+    if (!user) return;
+    try { localStorage.setItem(dataKey(key), JSON.stringify({ date: today(), payload })); } catch {}
+  }
+  async function hash(text) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  if (user) {
+    $('siap-bar').style.display = 'flex';
+    $('siap-user').textContent = user.name;
+  } else {
+    $('siap-overlay').style.display = 'flex';
+  }
+
+  $('siap-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = $('siap-name').value.trim(), pin = $('siap-pin').value;
+    if (!name) return;
+    const id = encodeURIComponent(name.toLowerCase());
+    try {
+      const accounts = read(localStorage, ACCOUNTS, {});
+      const h = await hash(id + ':' + pin);
+      if (Object.hasOwn(accounts, id) && accounts[id] !== h) {
+        $('siap-error').textContent = 'PIN salah untuk nama ini.';
+        return;
+      }
+      accounts[id] = h;
+      localStorage.setItem(ACCOUNTS, JSON.stringify(accounts));
+      sessionStorage.setItem(SESSION, JSON.stringify({ id, name }));
+      location.reload();
+    } catch {
+      $('siap-error').textContent = 'Gagal masuk. Pastikan penyimpanan browser aktif.';
+    }
+  });
+  $('siap-logout').addEventListener('click', () => {
+    sessionStorage.removeItem(SESSION);
+    location.reload();
+  });
+
+  return { load, save, today };
+})();
+</script>
+<!-- ===== AKHIR LOGIN ===== -->
+
   <div id="app" class="max-w-6xl mx-auto px-3 sm:px-5 py-4 sm:py-6 space-y-5">
     <!-- Top Header -->
     <header class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-4">
@@ -1163,19 +1249,18 @@
       };
 
       function loadJSON(key, fallback) {
-        try {
-          const raw = localStorage.getItem(key);
-          return raw ? JSON.parse(raw) : fallback;
-        } catch (e) {
-          return fallback;
-        }
+        return SiapAuth.load(key, fallback);
       }
 
       function saveJSON(key, val) {
-        try {
-          localStorage.setItem(key, JSON.stringify(val));
-        } catch (e) { /* ignore storage errors in restricted iframes */ }
+        SiapAuth.save(key, val);
       }
+
+      // Ganti hari: muat ulang (ditunda selama ada sesi latihan)
+      const loadedDay = SiapAuth.today();
+      setInterval(() => {
+        if (SiapAuth.today() !== loadedDay && !state.session) location.reload();
+      }, 30000);
 
       function escapeHtml(str) {
         return String(str)
