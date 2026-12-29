@@ -165,7 +165,7 @@
   </style>
 </head>
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased">
-<!-- ===== LOGIN PRIBADI + RESET HARIAN ===== -->
+<!-- ===== LOGIN PRIBADI (wajib setiap akses) ===== -->
 <style>
 #siap-overlay{position:fixed;inset:0;z-index:99999;background:#0f172a;display:none;align-items:center;justify-content:center;padding:16px}
 #siap-form{width:100%;max-width:360px;background:#fff;color:#0f172a;padding:24px;border-radius:12px}
@@ -176,77 +176,67 @@
 #siap-error{color:#dc2626!important;margin:8px 0 0}
 #siap-bar{display:none;justify-content:space-between;align-items:center;gap:12px;padding:8px 16px;font-size:14px;border-bottom:1px solid var(--border)}
 #siap-logout{padding:6px 12px;border-radius:6px;background:#ef4444;color:#fff;white-space:nowrap}
+body:not(.siap-in)>:not(#siap-overlay):not(script){display:none!important}
+#siap-admin{display:none;padding:8px 16px;font-size:13px}
+#siap-admin input,#siap-admin textarea{display:block;width:100%;max-width:420px;margin-top:6px;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--foreground)}
 </style>
-<div id="siap-overlay">
-  <form id="siap-form">
+<div id="siap-overlay" style="display:flex">
+  <form id="siap-form" autocomplete="off">
     <h2>Masuk SiapCPNS</h2>
-    <p>Nama baru otomatis didaftarkan dengan PIN yang Anda isi. Progres tiap akun terpisah dan direset setiap ganti hari (00.00).</p>
-    <input id="siap-name" placeholder="Nama / username" required autocomplete="username">
-    <input id="siap-pin" type="password" placeholder="PIN 4 digit" required pattern="[0-9]{4}" maxlength="4" inputmode="numeric" autocomplete="current-password">
-    <button type="submit">Masuk / Daftar</button>
+    <p>Khusus akun terdaftar. Setiap kali masuk, latihan dimulai dari awal.</p>
+    <input id="siap-name" placeholder="Username" required autocapitalize="none">
+    <input id="siap-pin" type="password" placeholder="Password" required>
+    <button type="submit">Masuk</button>
     <p id="siap-error" role="alert"></p>
   </form>
 </div>
 <div id="siap-bar">
   <span>Halo, <strong id="siap-user"></strong></span>
-  <button id="siap-logout" type="button">Ganti Akun / Keluar</button>
+  <button id="siap-logout" type="button">Keluar</button>
 </div>
+<details id="siap-admin">
+  <summary>Admin: buat akun baru</summary>
+  <input id="adm-user" placeholder="username" autocapitalize="none">
+  <input id="adm-pass" placeholder="password">
+  <textarea id="adm-out" rows="3" readonly placeholder="Salin baris ini ke DAFTAR_AKUN"></textarea>
+</details>
 <script>
-const SiapAuth = (() => {
-  const SESSION = 'siapcpns_active_user', ACCOUNTS = 'siapcpns_accounts', PREFIX = 'siapcpns_data_';
-  const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, waktu perangkat
-  const read = (s, k, f) => { try { return JSON.parse(s.getItem(k)) ?? f; } catch { return f; } };
-  const user = read(sessionStorage, SESSION, null);
+// DAFTAR AKUN: hanya yang tercantum di sini yang bisa masuk
+const DAFTAR_AKUN = [
+  { user: 'admin', nama: 'Administrator', peran: 'Admin', hash: '14ecfff7913f71adbe1cbbded6a90efd9cf7d55a43d0a4cdc1ef94705860fe9e' },
+  { user: 'peserta1', nama: 'Peserta 1', peran: 'Peserta', hash: 'b4e1aefaf9e825bad2d0ca60d67eca5113ced02b607e143fa031abf1700e12bb' },
+  { user: 'peserta2', nama: 'Peserta 2', peran: 'Peserta', hash: 'b7b929ded0bc687b20412e8421a58a2e9f1d2ed34a365cd6835a502b50e74017' },
+  { user: 'peserta3', nama: 'Peserta 3', peran: 'Peserta', hash: '74f24a6ab5fa106e2c61f42587d9907f1b59dfb5dc119f4908168b20a4bbc3c3' }
+];
+(() => {
   const $ = id => document.getElementById(id);
-  const dataKey = key => PREFIX + user.id + '_' + key;
-
-  function load(key, fallback) {
-    if (!user) return fallback;
-    const d = read(localStorage, dataKey(key), null);
-    return d && d.date === today() ? d.payload : fallback;
-  }
-  function save(key, payload) {
-    if (!user) return;
-    try { localStorage.setItem(dataKey(key), JSON.stringify({ date: today(), payload })); } catch {}
-  }
-  async function hash(text) {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-    return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
-  }
-
-  if (user) {
-    $('siap-bar').style.display = 'flex';
-    $('siap-user').textContent = user.name;
-  } else {
-    $('siap-overlay').style.display = 'flex';
-  }
+  const hash = async t => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))), b => b.toString(16).padStart(2, '0')).join('');
 
   $('siap-form').addEventListener('submit', async e => {
     e.preventDefault();
-    const name = $('siap-name').value.trim(), pin = $('siap-pin').value;
-    if (!name) return;
-    const id = encodeURIComponent(name.toLowerCase());
-    try {
-      const accounts = read(localStorage, ACCOUNTS, {});
-      const h = await hash(id + ':' + pin);
-      if (Object.hasOwn(accounts, id) && accounts[id] !== h) {
-        $('siap-error').textContent = 'PIN salah untuk nama ini.';
-        return;
-      }
-      accounts[id] = h;
-      localStorage.setItem(ACCOUNTS, JSON.stringify(accounts));
-      sessionStorage.setItem(SESSION, JSON.stringify({ id, name }));
-      location.reload();
-    } catch {
-      $('siap-error').textContent = 'Gagal masuk. Pastikan penyimpanan browser aktif.';
-    }
-  });
-  $('siap-logout').addEventListener('click', () => {
-    sessionStorage.removeItem(SESSION);
-    location.reload();
+    const user = $('siap-name').value.trim().toLowerCase();
+    const h = await hash(user + ':' + $('siap-pin').value);
+    const akun = DAFTAR_AKUN.find(a => a.user === user && a.hash === h);
+    if (!akun) { $('siap-error').textContent = 'Username atau password salah.'; return; }
+    $('siap-form').reset();
+    $('siap-overlay').style.display = 'none';
+    document.body.classList.add('siap-in');
+    $('siap-bar').style.display = 'flex';
+    $('siap-user').textContent = akun.nama + ' (' + akun.peran + ')';
+    if (akun.peran === 'Admin') $('siap-admin').style.display = 'block';
   });
 
-  return { load, save, today };
+  const buat = async () => {
+    const u = $('adm-user').value.trim().toLowerCase(), p = $('adm-pass').value;
+    $('adm-out').value = /^[a-z0-9_]+$/.test(u) && p
+      ? `,\n  { user: '${u}', nama: '${u}', peran: 'Peserta', hash: '${await hash(u + ':' + p)}' }` : '';
+  };
+  $('adm-user').addEventListener('input', buat);
+  $('adm-pass').addEventListener('input', buat);
+
+  // Keluar atau kembali lewat tombol Back = muat ulang dari nol
+  $('siap-logout').addEventListener('click', () => location.reload());
+  addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 })();
 </script>
 <!-- ===== AKHIR LOGIN ===== -->
@@ -1248,19 +1238,12 @@ const SiapAuth = (() => {
         timerId: null
       };
 
+      // Progres tidak disimpan: setiap akses mulai dari nol
       function loadJSON(key, fallback) {
-        return SiapAuth.load(key, fallback);
+        return fallback;
       }
 
-      function saveJSON(key, val) {
-        SiapAuth.save(key, val);
-      }
-
-      // Ganti hari: muat ulang (ditunda selama ada sesi latihan)
-      const loadedDay = SiapAuth.today();
-      setInterval(() => {
-        if (SiapAuth.today() !== loadedDay && !state.session) location.reload();
-      }, 30000);
+      function saveJSON(key, val) {}
 
       function escapeHtml(str) {
         return String(str)
